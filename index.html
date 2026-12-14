@@ -2019,8 +2019,12 @@ function renderLeadership(container){
       <div class="card"><div class="card-head"><div class="card-title">Achievement % vs Plan</div></div><div class="chart-wrap tall"><canvas id="chartAchvTrend"></canvas></div></div>
     </div>
 
-    <div class="section-title">${lineWise?'Line-wise':'Department-wise'} OEE <span class="dim">one stacked bar per line · OEE total on top · ${filterLabel()}</span></div>
-    <div class="card"><div class="card-head"><div class="card-title">${lineWise?'Line-wise':'Department-wise'} OEE <span class="dim">one stacked bar per line: Availability + Performance + Quality · number on top = OEE</span></div></div><div class="chart-wrap tall"><canvas id="chartLineOEE"></canvas></div></div>
+    <div class="section-title">${lineWise?'Line-wise':'Department-wise'} OEE &amp; Loss Reasons <span class="dim">click Availability, Performance, Quality or the OEE number · ${filterLabel()}</span></div>
+    <div id="oeeMetricBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">${['oee','availability','performance','quality'].map(k=>`<button type="button" data-m="${k}" style="padding:7px 16px;border:1.5px solid;border-radius:20px;font:700 12px Inter,sans-serif;cursor:pointer;">${OEE_PARETO[k].name}</button>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:14px;">
+    <div class="card"><div class="card-head"><div class="card-title">${lineWise?'Line-wise':'Department-wise'} OEE <span class="dim">A + P + Q in one bar · number on top = OEE</span></div></div><div class="chart-wrap tall"><canvas id="chartLineOEE"></canvas></div></div>
+    <div class="card"><div class="card-head"><div class="card-title" id="oeeReasonTitle"></div></div><div class="chart-wrap tall" id="oeeReasonBox"></div></div>
+    </div>
 
     <div class="section-title">UPH &amp; UPPH Trend</div>
     <div class="grid-2">
@@ -2052,6 +2056,7 @@ function renderLeadership(container){
   renderOEETrendChart(buckets);
   renderAchvTrendChart(buckets);
   renderLineOEEChart(dept, records, lineWise);
+  renderOeePareto(dept, lineWise);
   renderUPHTrendChart(buckets);
   renderUPPHTrendChart(buckets);
   renderLossTrendChart(buckets, records);
@@ -2152,14 +2157,162 @@ function renderLineWiseTotalTable(dept, records){
   `;
 }
 
+function filterRecordsAllLines(dept){
+  const keep = state.filters.line; state.filters.line = 'ALL';
+  try{ return filterRecords(dept); } finally { state.filters.line = keep; }
+}
+function oeeGroups(dept, lineWise){
+  const sel = state.filters.line;
+  if(lineWise){
+    const recs = filterRecordsAllLines(dept);
+    return uniqSorted(recs.map(r=>r.line)).map(l=>({label:'Line '+l, recs:recs.filter(r=>r.line===l), sel: sel==='ALL' || String(l)===String(sel), on: sel!=='ALL'}));
+  }
+  return activeDepts().filter(d=>RAW[d].length).map(d=>({label:deptLabel(d), recs:filterRecords(d), sel:true, on:false}));
+}
+function fade(hex, on){ return on ? hex : hex+'4d'; }
+function pickLineFromChart(label){
+  const m = /^Line (.+)$/.exec(label||''); if(!m) return;
+  const dd = $('lineDropdown'); if(!dd) return;
+  const v = String(state.filters.line)===m[1] ? 'ALL' : m[1];
+  dd.value = v; state.filters.line = v; setTimeout(renderApp, 0);
+}
+/* ===== OEE Loss Pareto — follows the metric picked on the Line-wise OEE chart ===== */
+const OEE_PARETO = {
+  oee:          {name:'OEE',          color:'#2f6fed', unit:'man-hrs'},
+  availability: {name:'Availability', color:'#22a867', unit:'man-hrs'},
+  performance:  {name:'Performance',  color:'#f6a23a', unit:'man-hrs'},
+  quality:      {name:'Quality',      color:'#6d5df0', unit:'qty'},
+};
+const PERF_REASONS = new Set(['Model Change - Planned','Sub Assembly Shortage','Process Defect','Part Defect','Others','Design Related Defect','New Model Development']);
+/* Loss entries carry no A/P tag, but each row's availability and performance man-hr totals do.
+   Pick the split of entries that matches those totals; if none does, fall back to the reason name. */
+function splitLoss(r){
+  const ld = r.lossDetails||[], a = r.availLossManHr||0, p = r.perfLossManHr||0;
+  let best=null, bestScore=Infinity;
+  if(ld.length && ld.length<=12){
+    for(let mask=0; mask<(1<<ld.length); mask++){
+      let sa=0, sp=0, odd=0;
+      ld.forEach((l,i)=>{ const isA=!!(mask&(1<<i)); if(isA) sa+=l.manhr; else sp+=l.manhr; if(isA===PERF_REASONS.has(l.reason)) odd++; });
+      if(Math.abs(sa-a)<0.05 && Math.abs(sp-p)<0.05 && odd<bestScore){ bestScore=odd; best=mask; }
+    }
+  }
+  return ld.map((l,i)=>({reason:l.reason, manhr:l.manhr, avail: best!==null ? !!(best&(1<<i)) : !PERF_REASONS.has(l.reason)}));
+}
+/* Man-hrs lost per OEE component for a set of rows. A + P + Q = actual man-hrs x (1 - OEE). */
+function oeeLossParts(recs){
+  const m = computeMetrics(recs), qs = qualityForRecords(recs);
+  const q = qs.quality!==null ? qs.quality/100 : 1;
+  return {
+    a: m.availLossManHr,
+    p: Math.max(0, m.manHoursActual - m.availLossManHr - m.manHoursTarget),
+    q: m.manHoursTarget*(1-q),
+    rej: qs.rejTotal||0,
+    pct: {availability:m.availability, performance:m.performance, quality:qs.quality, oee: m.oee2*q}
+  };
+}
+/* the line (or department) picked by clicking on the OEE chart; null = all of them */
+function oeePicked(dept){ return state.oeePick && state.oeePick.dept===dept && state.filters.line==='ALL' ? state.oeePick.label : null; }
+function pickOee(metric, label, dept, lineWise){
+  const same = oeePicked(dept)===label && (state.oeeMetric||'availability')===metric;
+  state.oeePick = same ? null : {dept, label};
+  setOeeMetric(metric, dept, lineWise);
+  if(!same) $('oeeReasonBox').closest('.card').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+function showOeePick(dept){
+  const ch = charts.lineOEE, pick = oeePicked(dept);
+  if(!ch || !ch.ctx) return;
+  ch.$on = pick ? ch.data.labels.map(l=>l===pick) : null;
+  ch.data.datasets.slice(1).forEach((d,k)=>{
+    d.$base = d.$base || d.backgroundColor.slice();
+    d.backgroundColor = d.$base.map((c,i)=>ch.$on ? fade(c.slice(0,7), ch.$on[i]) : c);
+  });
+  ch.update('none');
+}
+function setOeeMetric(metric, dept, lineWise){
+  state.oeeMetric = metric;
+  renderOeePareto(dept, lineWise);
+}
+function renderOeePareto(dept, lineWise){
+  const metric = state.oeeMetric || 'availability', cfg = OEE_PARETO[metric];
+  document.querySelectorAll('#oeeMetricBar button').forEach(b=>{
+    const on = b.dataset.m===metric, c = OEE_PARETO[b.dataset.m].color;
+    b.style.background = on ? c : 'transparent'; b.style.color = on ? '#fff' : c; b.style.borderColor = c;
+    b.setAttribute('aria-pressed', on);
+    b.onclick = ()=>setOeeMetric(b.dataset.m, dept, lineWise);
+  });
+  renderOeeReasonChart(dept, lineWise, metric, cfg);
+  showOeePick(dept);
+}
+const paretoR1 = v => Math.round(v*10)/10;
+function paretoCanvas(boxId, key){
+  if(charts[key]){ charts[key].destroy(); delete charts[key]; }
+  const box = $(boxId); if(!box) return null;
+  box.innerHTML = '<canvas></canvas>';
+  return box.firstChild;
+}
+function renderOeeReasonChart(dept, lineWise, metric, cfg){
+  const ctx = paretoCanvas('oeeReasonBox','oeeReasonPareto'); if(!ctx) return;
+  const sel = state.filters.line, pick = oeePicked(dept);
+  const group = pick ? oeeGroups(dept, lineWise).find(g=>g.label===pick) : null;
+  const recs = group ? group.recs : filterRecords(dept);
+  const scope = group ? group.label : (lineWise && sel!=='ALL' ? 'Line '+sel : (lineWise ? 'All lines' : 'All departments'));
+  const unit = cfg.unit;
+  const pct = oeeLossParts(recs).pct[metric];
+  $('oeeReasonTitle').innerHTML = `<span style="display:inline-block;background:${cfg.color};color:#fff;border-radius:6px;padding:4px 12px;font-size:16px;font-weight:800;margin-right:8px;">${scope}</span> ${cfg.name} Loss by Reason${pct===null?'':` — ${cfg.name} ${paretoR1(pct)}%`} <span class="dim">${unit} · cumulative %</span>${group?' <button type="button" id="oeeShowAll" style="margin-left:10px;padding:3px 10px;border:1px solid currentColor;border-radius:14px;background:transparent;color:inherit;font:600 11px Inter,sans-serif;cursor:pointer;">✕ Show all</button>':''}`;
+  if(group) $('oeeShowAll').onclick = ()=>{ state.oeePick=null; setOeeMetric(metric, dept, lineWise); };
+  const totals = {}, add = (k,v)=>{ if(v>0) totals[k]=(totals[k]||0)+v; };
+  if(metric!=='quality'){
+    recs.forEach(r=>splitLoss(r).forEach(l=>{
+      if(metric==='oee' || (metric==='availability')===l.avail) add(l.reason, l.manhr);
+    }));
+  }
+  if(metric==='performance' || metric==='oee'){
+    const logged = recs.reduce((s,r)=>s+(r.perfLossManHr||0),0);
+    add('Speed loss, no reason logged', oeeLossParts(recs).p - logged);
+  }
+  if(metric==='quality'){
+    /* overall tab: a picked department has its own rejection register */
+    const rejDept = group && !lineWise ? activeDepts().find(d=>deptLabel(d)===group.label) : dept;
+    filterRejection(rejDept).filter(r=>!(group && lineWise) || 'Line '+r.line===group.label).forEach(r=>{
+      let known=0;
+      Object.entries(r.reasons||{}).forEach(([k,v])=>{ add(k,v); known+=v; });
+      add('Uncategorized', (r.total||0)-known);
+    });
+  }
+  if(metric==='oee') add('Rejections (all defects)', oeeLossParts(recs).q);
+  const all = Object.entries(totals).sort((a,b)=>b[1]-a[1]), tot = all.reduce((s,x)=>s+x[1],0), rows = all.slice(0,10);
+  if(!rows.length){ ctx.parentElement.innerHTML = `<div class="quality-placeholder">No ${cfg.name.toLowerCase()} loss reasons logged for ${scope}</div>`; return; }
+  let cum=0; const cumPct = rows.map(x=>{ cum+=x[1]; return paretoR1(cum/tot*100); });
+  /* % label on each cumulative point; moves under the point if it would cover the bar's own value */
+  const cumLabels = { id:'cumLabels', afterDatasetsDraw(chart){
+    const c=chart.ctx, pts=chart.getDatasetMeta(0), bars=chart.getDatasetMeta(1);
+    if(pts.hidden) return;
+    c.save(); c.font='700 10.5px Inter, sans-serif'; c.textAlign='center'; c.textBaseline='middle';
+    pts.data.forEach((pt,k)=>{
+      const txt=cumPct[k]+'%', w=c.measureText(txt).width+8;
+      let y=pt.y-14;
+      if(!bars.hidden && bars.data[k] && Math.abs(y-(bars.data[k].y-8))<16) y=pt.y+15;
+      c.fillStyle='#e2483c'; c.fillRect(pt.x-w/2,y-8,w,16);
+      c.fillStyle='#fff'; c.fillText(txt,pt.x,y+0.5);
+    });
+    c.restore();
+  }};
+  charts.oeeReasonPareto = new Chart(ctx, {
+    plugins:[cumLabels],
+    type:'bar',
+    data:{ labels: rows.map(x=>x[0]), datasets:[
+      {type:'line', label:'Cumulative %', data:cumPct, yAxisID:'y1', borderColor:'#e2483c', backgroundColor:'#e2483c', pointRadius:3.5, borderWidth:2, datalabelsSkip:true, order:0},
+      {label:'Loss ('+unit+')', data:rows.map(x=>paretoR1(x[1])), backgroundColor:cfg.color, borderRadius:5, order:1}
+    ]},
+    options:{ responsive:true, maintainAspectRatio:false, layout:{padding:{top:22}},
+      plugins:{legend:{position:'bottom', labels:{usePointStyle:true, boxWidth:8, boxHeight:8}}},
+      scales:{ x:{grid:{display:false}, ticks:{autoSkip:false, maxRotation:30}}, y:{beginAtZero:true, grid:baseGrid(), title:{display:true,text:unit}},
+        y1:{position:'right', min:0, max:100, grid:{display:false}, ticks:{callback:v=>v+'%'}} } }
+  });
+}
 function renderLineOEEChart(dept, records, lineWise){
   const ctx = $('chartLineOEE'); if(!ctx) return;
-  let groups;
-  if(lineWise){
-    groups = uniqSorted(records.map(r=>r.line)).map(l=>({label:'Line '+l, recs:records.filter(r=>r.line===l)}));
-  } else {
-    groups = activeDepts().filter(d=>RAW[d].length).map(d=>({label:deptLabel(d), recs:filterRecords(d)}));
-  }
+  const groups0 = oeeGroups(dept, lineWise); let groups = groups0;
   groups = groups.filter(g=>g.recs.length);
   if(!groups.length){ ctx.parentElement.innerHTML = '<div class="quality-placeholder">No data in the selected range</div>'; return; }
   const rows = groups.map(g=>{
@@ -2169,30 +2322,47 @@ function renderLineOEEChart(dept, records, lineWise){
     return { label:g.label, a:m.availability, p:m.performance, q:q, oee:oee };
   });
   const r1 = v => v===null||v===undefined||isNaN(v) ? null : Math.round(v*10)/10;
+  const dark = document.documentElement.dataset.theme==='dark';
+  const sep = dark ? '#16233b' : '#ffffff';
   const oeePill = { id:'oeePill', afterDatasetsDraw(chart){
-    const c=chart.ctx, ys=chart.scales.y, meta=chart.getDatasetMeta(1);
+    const c=chart.ctx;
     rows.forEach((r,i)=>{
+      let top=Infinity, x=null; const gsel=chart.$on?chart.$on[i]:(groups[i]?groups[i].sel:true);
+      [1,2,3].forEach(k=>{ const m=chart.getDatasetMeta(k); const el=m.data[i]; if(el&&!m.hidden){ top=Math.min(top,el.y); x=el.x; } });
+      if(x===null||top===Infinity) return;
+      [[1,r.a],[2,r.p],[3,r.q]].forEach(([k,v])=>{ const el=chart.getDatasetMeta(k).data[i]; if(!el||v===null||isNaN(v)||chart.getDatasetMeta(k).hidden) return;
+        if(Math.abs(el.base-el.y)<16) return;
+        c.save(); c.globalAlpha=gsel?1:0.45; c.font='600 '+(chart.width/rows.length<80?'9.5':'11')+'px Inter, sans-serif'; c.fillStyle='rgba(255,255,255,0.95)'; c.textAlign='center'; c.textBaseline='middle'; c.fillText((Math.round(v*10)/10)+'%',x,(el.y+el.base)/2); c.restore(); });
       if(r.oee===null||isNaN(r.oee)) return;
-      let top=Infinity, x=null;
-      [1,2,3].forEach(k=>{ const m=chart.getDatasetMeta(k); const el=m.data[i]; if(el&&!m.hidden){ top=Math.min(top,el.y); } });
-      const el2=chart.getDatasetMeta(2).data[i]; x = el2 ? el2.x : null; if(x===null||top===Infinity) return;
-      [[1,r.a],[2,r.p],[3,r.q]].forEach(([k,v])=>{ const el=chart.getDatasetMeta(k).data[i]; if(!el||v===null||isNaN(v)||chart.getDatasetMeta(k).hidden) return; c.save(); c.font='700 10px Inter, sans-serif'; c.fillStyle='#fff'; c.textAlign='center'; c.textBaseline='middle'; c.fillText((Math.round(v*10)/10)+'%',x,(el.y+el.base)/2); c.restore(); });
       const txt=(Math.round(r.oee*10)/10)+'%', col=r.oee>=80?'#1fa15a':r.oee>=60?'#e08a00':'#e2483c';
-      c.save(); c.font='800 14px Inter, sans-serif'; c.fillStyle=col; c.textAlign='center'; c.textBaseline='bottom'; c.fillText(txt,x,top-8); c.restore();
+      c.save(); c.globalAlpha=gsel?1:0.45; c.textAlign='center';
+      c.textBaseline='bottom'; c.font='800 '+(chart.width/rows.length<80?'14':'17')+'px Inter, sans-serif'; c.fillStyle=col; c.fillText(txt,x,top-16);
+      c.font='700 8.5px Inter, sans-serif'; c.fillStyle=dark?'#9fb0c9':'#8a97ab'; c.fillText('OEE',x,top-35);
+      c.restore();
     });
   }};
+  /* an event plugin, not onClick: onClick ignores the OEE number because it sits above the plot area */
+  const oeePick = { id:'oeePick', afterEvent(ch,args){ const e=args.event; if(e.type!=='click') return;
+        const hit = ch.getElementsAtEventForMode(e,'nearest',{intersect:true},false).find(h=>h.datasetIndex>0);
+        if(hit){ pickOee(['availability','performance','quality'][hit.datasetIndex-1], ch.data.labels[hit.index], dept, lineWise); return; }
+        const i = ch.scales.x.getValueForPixel(e.x), bar = ch.getDatasetMeta(3).data[i];
+        if(bar && e.y<bar.y) pickOee('oee', ch.data.labels[i], dept, lineWise);
+  }};
   charts.lineOEE = new Chart(ctx, {
-    plugins:[oeePill],
+    plugins:[oeePill, oeePick],
     type:'bar',
     data:{ labels: rows.map(r=>r.label), datasets:[
-      { type:'line', label:'OEE % (total)', data: rows.map(r=>r1(r.oee)), borderColor:'#2f6fed', backgroundColor:'#2f6fed', showLine:false, pointRadius:0, pointHoverRadius:5, datalabelsSkip:true, order:0 },
-      { label:'Availability %', data: rows.map(r=>r1(r.a)), backgroundColor:'#1fa15a', stack:'oee', datalabelsSkip:true, order:1 },
-      { label:'Performance %', data: rows.map(r=>r1(r.p)), backgroundColor:'#f5921f', stack:'oee', datalabelsSkip:true, order:2 },
-      { label:'Quality %', data: rows.map(r=>r1(r.q)), backgroundColor:'#7c4dff', stack:'oee', datalabelsSkip:true, order:3 }
+      { type:'line', label:'OEE % (total)', data: rows.map(r=>r1(r.oee)), borderColor:'#2f6fed', backgroundColor:'#2f6fed', showLine:false, pointRadius:0, pointHoverRadius:0, datalabelsSkip:true, order:0 },
+      { label:'Availability', data: rows.map(r=>r1(r.a)), backgroundColor: groups.map(g=>fade('#22a867', g.sel)), borderColor:sep, borderWidth:2, borderSkipped:false, borderRadius:{bottomLeft:8,bottomRight:8}, stack:'oee', datalabelsSkip:true, order:1 },
+      { label:'Performance', data: rows.map(r=>r1(r.p)), backgroundColor: groups.map(g=>fade('#f6a23a', g.sel)), borderColor:sep, borderWidth:2, borderSkipped:false, stack:'oee', datalabelsSkip:true, order:2 },
+      { label:'Quality', data: rows.map(r=>r1(r.q)), backgroundColor: groups.map(g=>fade('#6d5df0', g.sel)), borderColor:sep, borderWidth:2, borderSkipped:false, borderRadius:{topLeft:8,topRight:8}, stack:'oee', datalabelsSkip:true, order:3 }
     ]},
-    options:{ responsive:true, maintainAspectRatio:false, layout:{padding:{top:34}},
-      plugins:{legend:{position:'bottom', labels:{boxWidth:10,boxHeight:10,padding:10}}},
-      scales:{ x:{stacked:true, grid:{display:false}}, y:{stacked:true, grid:baseGrid(), beginAtZero:true, title:{display:true,text:'Stacked %',color:'#5b6b83'}} } }
+    options:{ onHover:(e)=>{ e.native.target.style.cursor='pointer'; }, responsive:true, maintainAspectRatio:false, layout:{padding:{top:48,left:4,right:4}}, barPercentage:0.82, categoryPercentage:0.9,
+      plugins:{
+        legend:{position:'bottom', labels:{usePointStyle:true, pointStyle:'circle', boxWidth:8, boxHeight:8, padding:16, filter:it=>it.datasetIndex!==0}},
+        tooltip:{ filter:it=>it.datasetIndex!==0, callbacks:{ label:it=>' '+it.dataset.label+': '+it.formattedValue+'%', footer:items=>{ const r=rows[items[0].dataIndex]; return r&&r.oee!==null&&!isNaN(r.oee)?'OEE (A × P × Q): '+(Math.round(r.oee*10)/10)+'%':''; } } }
+      },
+      scales:{ x:{stacked:true, grid:{display:false}, border:{display:false}, ticks:{font:{weight:'600'}}}, y:{stacked:true, beginAtZero:true, display:false, grid:{display:false}} } }
   });
 }
 function renderOEETrendChart(buckets){
