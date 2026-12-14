@@ -2289,7 +2289,8 @@ function renderOeeReasonChart(dept, lineWise, metric, cfg){
     if(pts.hidden) return;
     c.save(); c.font='700 10.5px Inter, sans-serif'; c.textAlign='center'; c.textBaseline='middle';
     pts.data.forEach((pt,k)=>{
-      const txt=cumPct[k]+'%', w=c.measureText(txt).width+8;
+      /* whole numbers; never show 100% before the last reason is really included */
+      const txt=(cumPct[k]<100 ? Math.min(99, Math.round(cumPct[k])) : 100)+'%', w=c.measureText(txt).width+8;
       let y=pt.y-14;
       if(!bars.hidden && bars.data[k] && Math.abs(y-(bars.data[k].y-8))<16) y=pt.y+15;
       c.fillStyle='#e2483c'; c.fillRect(pt.x-w/2,y-8,w,16);
@@ -2302,10 +2303,14 @@ function renderOeeReasonChart(dept, lineWise, metric, cfg){
     type:'bar',
     data:{ labels: rows.map(x=>x[0]), datasets:[
       {type:'line', label:'Cumulative %', data:cumPct, yAxisID:'y1', borderColor:'#e2483c', backgroundColor:'#e2483c', pointRadius:3.5, borderWidth:2, datalabelsSkip:true, order:0},
-      {label:'Loss ('+unit+')', data:rows.map(x=>paretoR1(x[1])), backgroundColor:cfg.color, borderRadius:5, order:1}
+      {label:'Loss ('+unit+')', data:rows.map(x=>Math.round(x[1])), backgroundColor:cfg.color, borderRadius:5, order:1}
     ]},
     options:{ responsive:true, maintainAspectRatio:false, layout:{padding:{top:22}},
-      plugins:{legend:{position:'bottom', labels:{usePointStyle:true, boxWidth:8, boxHeight:8}}},
+      plugins:{legend:{position:'bottom', labels:{usePointStyle:true, boxWidth:8, boxHeight:8}},
+        /* hover tag: hours and total minutes on separate lines (quality is a piece count, so no minutes) */
+        tooltip:{ callbacks:{ label:it=> it.datasetIndex===0 ? ' Cumulative: '+it.formattedValue+'%'
+          : metric==='quality' ? ' Loss (qty): '+n0(rows[it.dataIndex][1])
+          : [' Loss (man-hrs): '+n0(rows[it.dataIndex][1]), ' Loss (man-mins): '+n0(rows[it.dataIndex][1]*60)] } } },
       scales:{ x:{grid:{display:false}, ticks:{autoSkip:false, maxRotation:30}}, y:{beginAtZero:true, grid:baseGrid(), title:{display:true,text:unit}},
         y1:{position:'right', min:0, max:100, grid:{display:false}, ticks:{callback:v=>v+'%'}} } }
   });
