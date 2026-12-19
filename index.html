@@ -3001,7 +3001,7 @@ setupStuckShadow();
   <div id="pbHead">
     <div class="pbAv"><img data-pblogo alt=""></div>
     <div class="t"><b>Naze</b><span id="pbSub">Ask me about your plant</span></div><div id="pbEq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <button id="pbSpk" type="button" title="Read answers aloud (off)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+    <button id="pbSpk" type="button" title="Muted — tap to unmute"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
     <button id="pbWide" type="button" title="Expand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
     <button id="pbClear" type="button" title="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></button>
     <button id="pbClose" type="button" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -3079,7 +3079,7 @@ Object.keys(DATASETS).forEach(unit=>{
       o.week=isoWeekNo(o.date); o.month=o.date.slice(0,7);
       if(isRej) REJ.push(o); else {
         const tm=(o.targetManpower!=null?o.targetManpower:o.manpower)||0;
-        o.netHrsEff=(o.netHrs!=null&&!isNaN(o.netHrs))?o.netHrs:(o.actualHrs||0); o.mhT=(o.targetHrs||0)*tm; o.mhA=o.netHrsEff*(o.manpower||0);
+        o.mhT=(o.targetHrs||0)*tm; o.mhA=(o.actualHrs||0)*(o.manpower||0);
         o.lossTot=(o.lossDetails||[]).reduce((s,l)=>s+(l.manhr||0),0);
         REC.push(o);
       }
@@ -3187,7 +3187,7 @@ function hinglish(t){
   return t.replace(/\s+/g,' ');
 }
 function preprocess(raw){
-  let t=' '+String(raw).toLowerCase().replace(/[’‘`]/g,"'").replace(/\bwhat's\b/g,'what is').replace(/\bhow's\b/g,'how is').replace(/\bwho's\b/g,'who is').replace(/&/g,' and ').replace(/[?!,;=:]+/g,' ').replace(/'s\b/g,'').replace(/\s+/g,' ').trim()+' ';
+  let t=' '+String(raw).toLowerCase().replace(/[’‘`]/g,"'").replace(/\bwhat's\b/g,'what is').replace(/\bhow's\b/g,'how is').replace(/\bwho's\b/g,'who is').replace(/\br\s*&\s*d\b/g,'r§d').replace(/&/g,' and ').replace(/r§d/g,'r&d').replace(/([a-z0-9])\s*%/g,'$1 % ').replace(/\bman[\s-]*(?:hrs?|hours?)\b/g,'man hours').replace(/[?!,;=:]+/g,' ').replace(/'s\b/g,'').replace(/\s+/g,' ').trim()+' ';
   t=t.replace(FILLERS,' ').replace(/\btodays\b/g,' today ').replace(/\bpsc's\b/g,' psc ');
   t=hinglish(t);
   t=spellfix(t);
@@ -3199,8 +3199,8 @@ function dedupSum(rows,fn){const seen=new Set();let t=0;rows.forEach(r=>{const k
 function metrics(rows){
   const m={c:{},n:rows.length,plan:0,actual:0,tH:0,aH:0,mhT:0,mhA:0,avL:0,pfL:0,inj:0,nm:0,rej:0,loss:0,phOwn:0,pphOwn:0};
   rows.forEach(r=>{
-    m.plan+=r.plan||0;m.actual+=r.actual||0;m.tH+=r.targetHrs||0;m.aH+=(r.netHrsEff!=null?r.netHrsEff:(r.actualHrs||0));m.mhT+=r.mhT||0;m.mhA+=r.mhA||0;
-    m.avL+=r.availLossManHr||0;m.pfL+=r.perfLossManHr||0;m.inj+=r.injury||0;m.nm+=r.nearMiss||0;m.rej+=(r.actual>0?(r.defectQty||0):0);m.loss+=r.lossTot||0;
+    m.plan+=r.plan||0;m.actual+=r.actual||0;m.tH+=r.targetHrs||0;m.aH+=r.actualHrs||0;m.mhT+=r.mhT||0;m.mhA+=r.mhA||0;
+    m.avL+=r.availLossManHr||0;m.pfL+=r.perfLossManHr||0;m.inj+=r.injury||0;m.nm+=r.nearMiss||0;m.rej+=r.defectQty||0;m.loss+=r.lossTot||0;
     NUMCOLS.forEach(c=>{const v=r[c.key];if(typeof v==='number'&&!isNaN(v)){const o=m.c[c.key]||(m.c[c.key]={s:0,n:0,mx:-Infinity,mn:Infinity});o.s+=v;o.n++;if(v>o.mx)o.mx=v;if(v<o.mn)o.mn=v;}});
     if(r.uphTarget>0){m.phOwn+=(r.plan||0)/r.uphTarget;m.pphOwn+=(r.plan||0)*((r.targetManpower!=null?r.targetManpower:r.manpower)||0)/r.uphTarget;}
   });
@@ -3208,9 +3208,8 @@ function metrics(rows){
   m.uphT=m.phOwn>0?m.plan/m.phOwn:0; m.uphA=m.aH>0?m.actual/m.aH:0;
   m.upphT=m.pphOwn>0?m.plan/m.pphOwn:0; m.upphA=m.mhA>0?m.actual/m.mhA:0;
   m.avail=m.mhA>0?(m.mhA-m.avL)/m.mhA*100:0;
-  const adj=m.mhA-m.avL; m.perf=adj>0?m.mhT/adj*100:0;
-  m.rejRate=m.actual>0?m.rej/m.actual*100:null; m.quality=m.rejRate==null?null:Math.max(0,100-m.rejRate);
-  m.oee=m.avail*m.perf*(m.quality==null?100:m.quality)/10000; /* OEE = A x P x Q, same as Excel */
+  const adj=m.mhA-m.avL; m.perf=adj>0?m.mhT/adj*100:0; m.oee=m.avail*m.perf/100;
+  m.rejRate=(m.actual+m.rej)>0?m.rej/(m.actual+m.rej)*100:null; m.quality=m.rejRate==null?null:100-m.rejRate;
   const days=new Set(rows.map(r=>r.date)).size||1; m.days=days;
   m.mpAvg=dedupSum(rows,r=>r.manpower||0)/days; m.mpT=dedupSum(rows,r=>(r.targetManpower!=null?r.targetManpower:r.manpower)||0)/days;
   return m;
@@ -3314,6 +3313,8 @@ function namedLines(){
 }
 function parse(raw){
   let q=preprocess(raw);
+  { const HM={'remark':'loss by remark','remarks':'loss by remark','reason':'loss by reason','reasons':'loss by reason','loss reason':'loss by reason','loss reasons':'loss by reason','category':'rejection by category','categories':'rejection by category','defect category':'rejection by category','defect categories':'rejection by category','top defect categories':'rejection by category','top defect category':'rejection by category','model':'production by model','models':'production by model','model wise':'production by model','frame':'production by frame','frames':'production by frame','line':'production by line','lines':'production by line','line s':'production by line','shift':'production by shift','shifts':'production by shift','date':'production by date','dates':'production by date','dept':'loss by department','department':'loss by department','departments':'loss by department','loss department':'loss by department','man hours':'loss by reason','loss man hours':'loss by reason','man hours %':'loss by reason'};
+    const h=q.replace(/[()]/g,' ').replace(/\s+/g,' ').trim(); if(HM[h]) q=' '+HM[h]+' '; else if(h.length<=4&&[...V.lossDept.values()].some(v=>v.toLowerCase()===h)) q=' '+h+' loss '; }
   const p={raw,units:[],depts:[],lines:[],shifts:[],frames:[],models:[],lossReasons:[],lossDepts:[],remarks:[],rejReasons:[],rejCats:[],colObj:null,agg:'sum',metric:null,group:null,rank:null,n:null,date:null,dateInfo:null,intent:null};
   if(/\b(who are you|your name|what are you|are you (a )?(bot|ai|robot|human)|introduce yourself|what is avishkaar|about you)\b/.test(q)){p.intent='about';return p;}
   { /* small talk: "how are you / kaise ho", "mai thik hu" */
@@ -3411,7 +3412,7 @@ function parse(raw){
   /* columns typed by name (any numeric column that exists in the data) */
   const hasAgg=/\b(average|avg|mean|maximum|max|minimum|min|count)\b/.test(q);
   const aggw=/\b(average|avg|mean)\b/.test(q)?'avg':/\b(maximum|max)\b/.test(q)?'max':/\b(minimum|min)\b/.test(q)?'min':/\bcount\b/.test(q)?'count':'sum';
-  let bestC=null;
+  const q0=q; let bestC=null;
   NUMCOLS.forEach(c=>c.res.forEach(x=>{const mm=q.match(x.re);if(mm&&(!bestC||x.a.length>bestC.a.length))bestC={c,a:x.a,re:x.re};}));
   const EQMAP={plan:'plan',actual:'production',manpower:'manpower',targetManpower:'manpower',injury:'safety',nearMiss:'safety',defectQty:'rejection',uphTarget:'uph'};
   let eqMetric=null;
@@ -3425,7 +3426,7 @@ function parse(raw){
   /* metric */
   const colFound=!!p.colObj;
   const M=[
-    ['loss',/\b(loss|losses|downtime|breakdown|stoppage|idle|lost|man ?hours? lost|why (was|is|did).*(low|short|miss)|material shortage|power trip)\b/],
+    ['loss',/\b(man hours|loss|losses|downtime|breakdown|stoppage|idle|lost|man ?hours? lost|why (was|is|did).*(low|short|miss)|material shortage|power trip)\b/],
     ['rejection',/\b(reject|rejects|rejection|rejections|rejected|defect|defects|defective|scrap|ng|reload|reloading)\b/],
     ['safety',/\b(safety|injur\w*|near ?miss\w*|accident\w*|incident\w*)\b/],
     ['oee',/\b(oee|efficiency|efficient)\b/],
@@ -3440,7 +3441,7 @@ function parse(raw){
     ['production',/\b(production|produced|produce|output|actual|actuals|units|qty|quantity|pcs|pieces|made|built|volume|throughput|manufactured)\b/],
     ['summary',/\b(summary|summarise|summarize|overview|status|report|kpis?|snapshot|performance|how (are|is|did|was)|health|everything|brief|highlights?)\b/]
   ];
-  if(eqMetric) p.metric=eqMetric;
+  if(eqMetric){ const ex=['achievement','loss','rejection','safety','oee','availability','performance','upph','uph','manpower'].find(k=>M.find(m=>m[0]===k)[1].test(q0)); p.metric=ex||eqMetric; }
   if(!colFound&&!eqMetric) for(const [k,re] of M){ if(re.test(q)){p.metric=k;break;} }
   if(!p.metric){ if(p.lossReasons.length||p.lossDepts.length||p.remarks.length) p.metric='loss'; else if(p.rejReasons.length||p.rejCats.length) p.metric='rejection'; }
   if(p.metric==='rejection'&&/\b(rate|percent|percentage|%|ppm)\b/.test(q)) p.metric='rejrate';
@@ -4155,7 +4156,7 @@ buildQuick();
   mic.addEventListener('click',()=>{ if(listening){try{rec.stop();}catch(e){}return;} askMic(); });
 
   /* ---- read answers aloud ---- */
-  let speakOn=true; try{const sv=localStorage.getItem('pbSpeak');if(sv!==null)speakOn=sv==='1';}catch(e){}
+  let speakOn=false; /* Naze is ALWAYS muted on page load; sound plays only after the user taps the speaker button */ try{localStorage.removeItem('pbSpeak');}catch(e){}
   const TTS='speechSynthesis' in window&&typeof SpeechSynthesisUtterance!=='undefined';
   let voices=[]; const loadV=()=>{try{voices=speechSynthesis.getVoices()||[];}catch(e){}};
   if(TTS){loadV();try{speechSynthesis.addEventListener('voiceschanged',loadV);}catch(e){speechSynthesis.onvoiceschanged=loadV;}}
@@ -4179,6 +4180,7 @@ buildQuick();
   function greetText(){ const h=new Date().getHours(); if(vLang==='hi'&&pickLang('hi')){ return (h<12?'शुभ प्रभात':h<17?'नमस्कार':'शुभ संध्या')+'! मैं '+BOT_HI+' हूँ। आप डैशबोर्ड के बारे में कुछ भी पूछ सकते हैं।'; } return (h<12?'Good morning':h<17?'Good afternoon':'Good evening')+'! I am '+BOT_NAME+'. Ask me anything about the dashboard.'; }
   function say(t,test){
     if(!TTS||!t) return;
+    if(!speakOn&&!test) return;   /* muted: only an explicit tap (voice preview / unmute) may speak */
     try{
       if(speechSynthesis.speaking||speechSynthesis.pending) speechSynthesis.cancel();
       const u=new SpeechSynthesisUtterance(prep(t)); const v=pick(); if(v){u.voice=v;u.lang=v.lang;}else u.lang='en-IN'; u.rate=vRate; u.pitch=1.05; u.volume=0.95;
@@ -4188,24 +4190,25 @@ buildQuick();
       setTimeout(()=>{ if(!started&&speakOn){ note('I could not play sound. Raise the MEDIA volume, and on Android check Settings → System → Languages → Text-to-speech output (install an English voice).'+(inApp?' This app’s built-in browser may block sound — open the dashboard in Chrome.':''),true);} },2800);
     }catch(e){ note('Reading aloud is not available in this browser.',true); }
   }
-  function sync(){spk.classList.toggle('on',speakOn);spk.title='Read answers aloud ('+(speakOn?'on':'off')+')';spk.setAttribute('aria-pressed',speakOn?'true':'false');}
-  sync();
+  const ICON_ON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>', ICON_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>';
+  function sync(){spk.classList.toggle('on',speakOn);spk.innerHTML=speakOn?ICON_ON:ICON_OFF;spk.title=speakOn?'Muted: no — tap to mute':'Muted — tap to unmute';spk.setAttribute('aria-pressed',speakOn?'true':'false');}
+  sync(); try{speechSynthesis.cancel();}catch(e){}   /* clear any speech left over from before */
   spk.addEventListener('click',()=>{
     if(talking){try{speechSynthesis.cancel();}catch(e){}setTalk(false);setSub();return;}
     if(!TTS){note('Reading answers aloud is not supported in this browser. Please open the dashboard in Chrome.',true);return;}
-    speakOn=!speakOn;try{localStorage.setItem('pbSpeak',speakOn?'1':'0');}catch(e){}sync();
-    if(!speakOn){try{speechSynthesis.cancel();}catch(e){}note('Voice answers off.');}
-    else{ note('Voice answers on.'); say('Voice answers on.',true); }   /* spoken inside the tap, which phones require to unlock sound */
+    speakOn=!speakOn;sync();
+    if(!speakOn){try{speechSynthesis.cancel();}catch(e){}setTalk(false);note('Muted.');}
+    else{ note('Sound on.'); say('Sound on.',true); }   /* spoken inside the tap, which phones require to unlock sound */
   });
   window.__pbSpeak=function(el){ const va=vAsked&&Date.now()-vAsked<20000; vAsked=0; if(!speakOn) return; if(!TTS) return; const ps=[...el.querySelectorAll(':scope > p')].slice(0,2).map(p=>p.textContent.trim()).filter(Boolean);
     say((ps.join(' ')||el.textContent).replace(/\s+/g,' ').slice(0,520)); };
 
   /* spoken greeting with the popup. Browsers block sound before the first click/tap/key on a page, so if it is blocked it is spoken at the first interaction while the popup is still showing */
   let gPend=null,gT=0;
-  function gSpeak(t){ if(!TTS) return false; try{
+  function gSpeak(t){ if(!TTS||!speakOn) return false; try{
       speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(prep(t)); const v=pick(); if(v){u.voice=v;u.lang=v.lang;}else u.lang='en-IN'; u.rate=vRate;u.pitch=1.05;u.volume=0.95;
       u.onstart=()=>{gPend=null;setTalk(true);setSub();}; u.onend=()=>{setTalk(false);setSub();}; u.onerror=()=>setTalk(false); keep.push(u); if(keep.length>6)keep.shift(); speechSynthesis.speak(u); return true; }catch(e){return false;} }
-  window.__pbGreetSay=function(){ if(!TTS) return; const t=greetText(); gPend=t; gT=Date.now(); gSpeak(t); };
+  window.__pbGreetSay=function(){ if(!TTS||!speakOn) return; const t=greetText(); gPend=t; gT=Date.now(); gSpeak(t); };
   ['pointerdown','keydown','touchstart'].forEach(ev=>window.addEventListener(ev,()=>{ if(gPend&&Date.now()-gT<8000){const t=gPend;gPend=null;gSpeak(t);} else gPend=null; },{capture:true,passive:true}));
 
   /* ---- voice settings: pick voice + speed ---- */
@@ -4220,7 +4223,7 @@ buildQuick();
       +card('en','Indian English','Female · English (India)',en,'EN')
       +card('hi','हिन्दी','Female · Hindi',hi,'हि')
       +'<div class="vs">Speed</div><div class="seg">'+[['Slow',0.8],['Normal',0.92],['Fast',1.08]].map(a=>'<button type="button" data-r="'+a[1]+'"'+(Math.abs(vRate-a[1])<.02?' class="on"':'')+'>'+a[0]+'</button>').join('')+'</div>'
-      +'<div class="vsw"><span><b>Read answers aloud</b><small>Greeting always plays</small></span><button type="button" id="pbVSw" class="sw'+(speakOn?' on':'')+'" role="switch" aria-checked="'+speakOn+'"><i></i></button></div>'
+      +'<div class="vsw"><span><b>Read answers aloud</b><small>Muted by default</small></span><button type="button" id="pbVSw" class="sw'+(speakOn?' on':'')+'" role="switch" aria-checked="'+speakOn+'"><i></i></button></div>'
       +'<button type="button" id="pbVTest"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Preview voice</button>';
     const test=()=>say(vLang==='hi'&&pickLang('hi')?'नमस्कार, मैं '+BOT_HI+' हूँ। मैं आपकी कैसे मदद कर सकती हूँ?':'Hello, I am '+BOT_NAME+', your plant data assistant. How can I help you?',true);
     vm2.querySelectorAll('.vc').forEach(b=>b.onclick=()=>{vLang=b.dataset.l;try{localStorage.setItem('pbVLang',vLang);}catch(e){}vm2.querySelectorAll('.vc').forEach(x=>x.classList.toggle('on',x===b));test();});
