@@ -1020,9 +1020,9 @@ function computeMetrics(records){
   return m;
 }
 function qualityFromReject(actual, rejTotal){
-  /* Excel summary logic: Quality = (Output - Defects) / Output */
+  /* Quality = Actual / (Actual + Rejected), i.e. 100 - Reload % */
   if(!actual || actual<=0) return null;
-  return clamp((actual - rejTotal)/actual*100, 0, 100);
+  return clamp(actual/(actual + rejTotal)*100, 0, 100);
 }
 function aggregateLosses(records){
   const totals = {};
@@ -1329,7 +1329,7 @@ function renderModelWiseTable(dept, records){
     const hasRejData = qs.hasData;
     const quality = qs.quality;
     const oee = quality!==null ? (m.oee2*quality/100) : m.oee2;
-    const rejPct = hasRejData && m.actual>0 ? rejQty/m.actual*100 : null;
+    const rejPct = hasRejData && (m.actual+rejQty)>0 ? rejQty/(m.actual+rejQty)*100 : null;
     return {model, frame, lines, m, manpower, rejQty, rejPct, quality, oee, hasRejData};
   });
 
@@ -1373,7 +1373,7 @@ function renderShopDeptSummaryTableInto(elId, showCounts){
     const m = computeMetrics(records);
     const qs = qualityForRecords(records);
     const oee = qs.quality!==null ? (m.oee2*qs.quality/100) : m.oee2;
-    const rejPct = qs.hasData && m.actual>0 ? qs.rejTotal/m.actual*100 : null;
+    const rejPct = qs.hasData && (m.actual+qs.rejTotal)>0 ? qs.rejTotal/(m.actual+qs.rejTotal)*100 : null;
     return {label: deptLabel(dept), m, qs, oee, rejPct};
   });
   $(elId).innerHTML = `
@@ -1872,7 +1872,7 @@ function renderLineWiseTotalTable(dept, records){
     const manpower = sumManpowerDedup(recs) / days;
     const qs = qualityForRecords(recs);
     const oee = qs.quality!==null ? (m.oee2*qs.quality/100) : m.oee2;
-    const rejPct = qs.hasData && m.actual>0 ? qs.rejTotal/m.actual*100 : null;
+    const rejPct = qs.hasData && (m.actual+qs.rejTotal)>0 ? qs.rejTotal/(m.actual+qs.rejTotal)*100 : null;
     return {label, m, manpower, rejPct, oee, quality: qs.quality};
   }
 
